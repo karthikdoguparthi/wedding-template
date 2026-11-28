@@ -17,7 +17,9 @@ import type {
 } from '../types/wedding';
 import { isSupabaseConfigured, supabase } from './supabase';
 
-// LocalStorage keys for offline / preview mode when Supabase is not yet configured
+const useVercelApi = import.meta.env.VITE_USE_VERCEL_API === 'true';
+
+// LocalStorage keys for offline / preview mode when neither Supabase nor Vercel API is configured
 const LS_KEYS = {
   settings: 'wedding_app_settings_v1',
   events: 'wedding_app_events_v1',
@@ -43,6 +45,19 @@ function writeLocal<T>(key: string, value: T): void {
   } catch {
     // Ignore quota errors in private browsing
   }
+}
+
+async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
+    ...options,
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
 }
 
 export function generateInviteToken(name: string): string {
@@ -89,11 +104,15 @@ export interface SubmitRsvpPayload {
 
 export const dataService = {
   isLiveBackend(): boolean {
-    return isSupabaseConfigured && supabase !== null;
+    return useVercelApi || (isSupabaseConfigured && supabase !== null);
   },
 
   // -------------------- PUBLIC DATA --------------------
   async getSettings(): Promise<WeddingSettings> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ settings: WeddingSettings | null }>('/api/public');
+      return data.settings || SAMPLE_SETTINGS;
+    }
     if (supabase) {
       const { data, error } = await supabase
         .from('wedding_settings')
@@ -108,6 +127,10 @@ export const dataService = {
   },
 
   async getEvents(): Promise<WeddingEvent[]> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ events: WeddingEvent[] }>('/api/public');
+      return data.events && data.events.length > 0 ? data.events : SAMPLE_EVENTS;
+    }
     if (supabase) {
       const { data, error } = await supabase
         .from('wedding_events')
@@ -123,6 +146,10 @@ export const dataService = {
   },
 
   async getGallery(): Promise<GalleryPhoto[]> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ gallery: GalleryPhoto[] }>('/api/public');
+      return data.gallery && data.gallery.length > 0 ? data.gallery : SAMPLE_GALLERY;
+    }
     if (supabase) {
       const { data, error } = await supabase
         .from('gallery_photos')
@@ -138,6 +165,12 @@ export const dataService = {
 
   async getGuestByToken(token: string): Promise<PublicGuestInvite | null> {
     if (!token) return null;
+    if (useVercelApi) {
+      const data = await apiFetch<{ guest: PublicGuestInvite | null }>(
+        `/api/public?token=${encodeURIComponent(token)}`
+      );
+      return data.guest;
+    }
     if (supabase) {
       const { data, error } = await supabase.rpc('get_guest_by_token', {
         p_token: token,
@@ -176,6 +209,13 @@ export const dataService = {
       payload.phone,
       payload.guest_id
     );
+
+    if (useVercelApi) {
+      return apiFetch<{ status: 'created' | 'duplicate'; id: string }>('/api/rsvp', {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, fingerprint }),
+      });
+    }
 
     if (supabase) {
       const { data, error } = await supabase.rpc('submit_rsvp', {
@@ -231,6 +271,10 @@ export const dataService = {
 
   // -------------------- AUTHENTICATION --------------------
   async getAdminSession(): Promise<{ email: string } | null> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ session: { email: string } | null }>('/api/admin-auth');
+      return data.session;
+    }
     if (supabase) {
       const { data } = await supabase.auth.getSession();
       if (data.session?.user?.email) {
@@ -238,11 +282,17 @@ export const dataService = {
       }
       return null;
     }
-    const local = readLocal<{ email: string } | null>(LS_KEYS.adminSession, null);
-    return local;
+    return readLocal<{ email: string } | null>(LS_KEYS.adminSession, null);
   },
 
   async signInAdmin(email: string, password: string): Promise<{ email: string }> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ session: { email: string } }>('/api/admin-auth', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      return data.session;
+    }
     if (supabase) {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error || !data.user) {
@@ -250,7 +300,6 @@ export const dataService = {
       }
       return { email: data.user.email || email };
     }
-    // Local preview mode authentication (when Supabase is not yet connected)
     if (!email.trim() || password.length < 4) {
       throw new Error('Please enter an email and password (min 4 characters in Preview Mode).');
     }
@@ -260,6 +309,10 @@ export const dataService = {
   },
 
   async signOutAdmin(): Promise<void> {
+    if (useVercelApi) {
+      await apiFetch('/api/admin-auth', { method: 'DELETE' });
+      return;
+    }
     if (supabase) {
       await supabase.auth.signOut();
     }
@@ -269,6 +322,13 @@ export const dataService = {
   // -------------------- ADMIN MUTATIONS --------------------
   async saveSettings(settings: WeddingSettings): Promise<WeddingSettings> {
     const payload = { ...settings, updated_at: new Date().toISOString() };
+    if (useVercelApi) {
+      const data = await apiFetch<{ settings: WeddingSettings }>('/api/admin?resource=settings', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.settings;
+    }
     if (supabase) {
       const { data, error } = await supabase
         .from('wedding_settings')
@@ -283,6 +343,13 @@ export const dataService = {
   },
 
   async upsertEvent(event: Omit<WeddingEvent, 'id'> & { id?: string }): Promise<WeddingEvent> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ event: WeddingEvent }>('/api/admin?resource=event', {
+        method: 'POST',
+        body: JSON.stringify(event),
+      });
+      return data.event;
+    }
     if (supabase) {
       const { data, error } = await supabase
         .from('wedding_events')
@@ -304,6 +371,12 @@ export const dataService = {
   },
 
   async deleteEvent(id: string): Promise<void> {
+    if (useVercelApi) {
+      await apiFetch(`/api/admin?resource=event&id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      return;
+    }
     if (supabase) {
       const { error } = await supabase.from('wedding_events').delete().eq('id', id);
       if (error) throw new Error(error.message);
@@ -318,6 +391,13 @@ export const dataService = {
 
   async reorderEvents(orderedEvents: WeddingEvent[]): Promise<void> {
     const withOrder = orderedEvents.map((ev, index) => ({ ...ev, sort_order: index + 1 }));
+    if (useVercelApi) {
+      await apiFetch('/api/admin?resource=events-reorder', {
+        method: 'POST',
+        body: JSON.stringify({ events: withOrder }),
+      });
+      return;
+    }
     if (supabase) {
       const { error } = await supabase.from('wedding_events').upsert(withOrder);
       if (error) throw new Error(error.message);
@@ -327,6 +407,13 @@ export const dataService = {
   },
 
   async addGalleryPhoto(photo: Omit<GalleryPhoto, 'id'>): Promise<GalleryPhoto> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ photo: GalleryPhoto }>('/api/admin?resource=gallery', {
+        method: 'POST',
+        body: JSON.stringify(photo),
+      });
+      return data.photo;
+    }
     if (supabase) {
       const { data, error } = await supabase
         .from('gallery_photos')
@@ -343,6 +430,12 @@ export const dataService = {
   },
 
   async deleteGalleryPhoto(id: string): Promise<void> {
+    if (useVercelApi) {
+      await apiFetch(`/api/admin?resource=gallery&id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      return;
+    }
     if (supabase) {
       const { error } = await supabase.from('gallery_photos').delete().eq('id', id);
       if (error) throw new Error(error.message);
@@ -356,6 +449,10 @@ export const dataService = {
   },
 
   async getGuests(): Promise<Guest[]> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ guests: Guest[] }>('/api/admin?resource=guests');
+      return data.guests;
+    }
     if (supabase) {
       const { data, error } = await supabase
         .from('guests')
@@ -368,6 +465,13 @@ export const dataService = {
   },
 
   async upsertGuest(guest: Omit<Guest, 'id'> & { id?: string }): Promise<Guest> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ guest: Guest }>('/api/admin?resource=guest', {
+        method: 'POST',
+        body: JSON.stringify(guest),
+      });
+      return data.guest;
+    }
     if (supabase) {
       const { data, error } = await supabase
         .from('guests')
@@ -389,6 +493,13 @@ export const dataService = {
   },
 
   async importGuests(newGuests: Array<Omit<Guest, 'id'>>): Promise<Guest[]> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ guests: Guest[] }>('/api/admin?resource=guests-import', {
+        method: 'POST',
+        body: JSON.stringify({ guests: newGuests }),
+      });
+      return data.guests;
+    }
     if (supabase) {
       const { data, error } = await supabase.from('guests').insert(newGuests).select();
       if (error) throw new Error(error.message);
@@ -404,6 +515,12 @@ export const dataService = {
   },
 
   async deleteGuest(id: string): Promise<void> {
+    if (useVercelApi) {
+      await apiFetch(`/api/admin?resource=guest&id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      return;
+    }
     if (supabase) {
       const { error } = await supabase.from('guests').delete().eq('id', id);
       if (error) throw new Error(error.message);
@@ -417,6 +534,10 @@ export const dataService = {
   },
 
   async getRsvps(): Promise<RsvpSubmission[]> {
+    if (useVercelApi) {
+      const data = await apiFetch<{ rsvps: RsvpSubmission[] }>('/api/admin?resource=rsvps');
+      return data.rsvps;
+    }
     if (supabase) {
       const { data, error } = await supabase
         .from('rsvp_submissions')
@@ -429,7 +550,7 @@ export const dataService = {
   },
 
   async uploadMediaFile(file: File, bucket: 'wedding-media' | 'wedding-audio'): Promise<string> {
-    if (supabase) {
+    if (supabase && !useVercelApi) {
       const ext = file.name.split('.').pop() || 'bin';
       const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
       const { error } = await supabase.storage.from(bucket).upload(path, file, {
@@ -440,7 +561,6 @@ export const dataService = {
       const { data } = supabase.storage.from(bucket).getPublicUrl(path);
       return data.publicUrl;
     }
-    // Local preview fallback: convert to Data URL (for small files) or Object URL
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
@@ -493,4 +613,3 @@ export const dataService = {
     };
   },
 };
-
