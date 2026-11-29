@@ -108,46 +108,54 @@
     alter table public.rsvp_submissions enable row level security;
 
     -- Public read policies (safe public wedding data only)
+    drop policy if exists "Public can read wedding_settings" on public.wedding_settings;
     create policy "Public can read wedding_settings"
       on public.wedding_settings for select
       to anon, authenticated
       using (true);
 
+    drop policy if exists "Public can read wedding_events" on public.wedding_events;
     create policy "Public can read wedding_events"
       on public.wedding_events for select
       to anon, authenticated
       using (true);
 
+    drop policy if exists "Public can read gallery_photos" on public.gallery_photos;
     create policy "Public can read gallery_photos"
       on public.gallery_photos for select
       to anon, authenticated
       using (true);
 
     -- Authenticated Admin full access policies
+    drop policy if exists "Admin full access wedding_settings" on public.wedding_settings;
     create policy "Admin full access wedding_settings"
       on public.wedding_settings for all
       to authenticated
       using (true)
       with check (true);
 
+    drop policy if exists "Admin full access wedding_events" on public.wedding_events;
     create policy "Admin full access wedding_events"
       on public.wedding_events for all
       to authenticated
       using (true)
       with check (true);
 
+    drop policy if exists "Admin full access gallery_photos" on public.gallery_photos;
     create policy "Admin full access gallery_photos"
       on public.gallery_photos for all
       to authenticated
       using (true)
       with check (true);
 
+    drop policy if exists "Admin full access guests" on public.guests;
     create policy "Admin full access guests"
       on public.guests for all
       to authenticated
       using (true)
       with check (true);
 
+    drop policy if exists "Admin full access rsvp_submissions" on public.rsvp_submissions;
     create policy "Admin full access rsvp_submissions"
       on public.rsvp_submissions for all
       to authenticated
@@ -254,22 +262,26 @@
     values ('wedding-audio', 'wedding-audio', true)
     on conflict (id) do nothing;
 
+    drop policy if exists "Public read wedding-media" on storage.objects;
     create policy "Public read wedding-media"
       on storage.objects for select
       to anon, authenticated
       using (bucket_id = 'wedding-media');
 
+    drop policy if exists "Admin upload wedding-media" on storage.objects;
     create policy "Admin upload wedding-media"
       on storage.objects for all
       to authenticated
       using (bucket_id = 'wedding-media')
       with check (bucket_id = 'wedding-media');
 
+    drop policy if exists "Public read wedding-audio" on storage.objects;
     create policy "Public read wedding-audio"
       on storage.objects for select
       to anon, authenticated
       using (bucket_id = 'wedding-audio');
 
+    drop policy if exists "Admin upload wedding-audio" on storage.objects;
     create policy "Admin upload wedding-audio"
       on storage.objects for all
       to authenticated
