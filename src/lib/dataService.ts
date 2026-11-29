@@ -39,11 +39,16 @@ function readLocal<T>(key: string, fallback: T): T {
   }
 }
 
-function writeLocal<T>(key: string, value: T): void {
+function writeLocal<T>(key: string, value: T, throwOnQuota = false): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore quota errors in private browsing
+  } catch (err) {
+    if (throwOnQuota) {
+      throw new Error(
+        'Browser storage limit (~5 MB) exceeded in Local Preview Mode. Connect Supabase or Vercel Blob for file uploads, or paste a hosted URL.'
+      );
+    }
+    void err;
   }
 }
 
@@ -105,6 +110,12 @@ export interface SubmitRsvpPayload {
 export const dataService = {
   isLiveBackend(): boolean {
     return useVercelApi || (isSupabaseConfigured && supabase !== null);
+  },
+
+  getBackendLabel(): 'Supabase Live' | 'Vercel Postgres' | 'Local Preview Mode' {
+    if (useVercelApi) return 'Vercel Postgres';
+    if (isSupabaseConfigured && supabase !== null) return 'Supabase Live';
+    return 'Local Preview Mode';
   },
 
   // -------------------- PUBLIC DATA --------------------
@@ -338,7 +349,7 @@ export const dataService = {
       if (error) throw new Error(error.message);
       return data as WeddingSettings;
     }
-    writeLocal(LS_KEYS.settings, payload);
+    writeLocal(LS_KEYS.settings, payload, true);
     return payload;
   },
 
@@ -550,9 +561,26 @@ export const dataService = {
   },
 
   async uploadMediaFile(file: File, bucket: 'wedding-media' | 'wedding-audio'): Promise<string> {
-    if (supabase && !useVercelApi) {
-      const ext = file.name.split('.').pop() || 'bin';
-      const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '-');
+
+    if (useVercelApi) {
+      const res = await fetch(`/api/upload?filename=${encodeURIComponent(safeFileName)}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+        },
+        body: file,
+      });
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || `Upload failed (${res.status})`);
+      }
+      return data.url;
+    }
+
+    if (supabase) {
+      const path = `${Date.now()}-${safeFileName}`;
       const { error } = await supabase.storage.from(bucket).upload(path, file, {
         cacheControl: '3600',
         upsert: false,
@@ -561,6 +589,7 @@ export const dataService = {
       const { data } = supabase.storage.from(bucket).getPublicUrl(path);
       return data.publicUrl;
     }
+
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));

@@ -65,3 +65,4 @@ export function getAdminFromRequest(req: VercelRequest): { email: string } | nul
   const email = verify(token);
   return email ? { email } : null;
 }
+

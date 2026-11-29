@@ -255,8 +255,7 @@ export function AdminDashboardPage() {
               {settings.groom_name} &amp; {settings.bride_name} — Admin
             </h1>
             <p className="text-[11px] text-[#6E544C]">
-              Signed in as {adminEmail} &bull;{' '}
-              {dataService.isLiveBackend() ? 'Supabase Live' : 'Local Preview Mode'}
+              Signed in as {adminEmail} &bull; {dataService.getBackendLabel()}
             </p>
           </div>
 
