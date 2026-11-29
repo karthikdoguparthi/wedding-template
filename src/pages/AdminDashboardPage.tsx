@@ -17,6 +17,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { EventManagerTab } from '../components/admin/EventManagerTab';
 import { GuestManagerTab } from '../components/admin/GuestManagerTab';
 import { dataService } from '../lib/dataService';
+import { extractTrackName } from '../lib/trackName';
 import type {
   GalleryCategory,
   GalleryPhoto,
@@ -763,9 +764,14 @@ export function AdminDashboardPage() {
             </label>
 
             <div>
-              <label className="block text-xs text-[#6E544C] mb-1">
-                Audio File URL or Upload (.wav / .mp3)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs text-[#6E544C]">
+                  Audio File URL or Upload (.wav / .mp3)
+                </label>
+                <span className="text-xs font-medium text-[#7A232E]">
+                  Track: {extractTrackName(settings.music_url)}
+                </span>
+              </div>
               <div className="flex gap-2">
                 <input
                   value={settings.music_url}

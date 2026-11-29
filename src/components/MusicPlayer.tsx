@@ -2,13 +2,16 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Music, Pause, Play, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { useState } from 'react';
 import { useMusic } from '../context/MusicContext';
+import { extractTrackName } from '../lib/trackName';
 
 export function MusicPlayer() {
-  const { isPlaying, isMuted, volume, musicEnabled, togglePlay, toggleMute, setVolume } =
+  const { isPlaying, isMuted, volume, musicEnabled, musicUrl, togglePlay, toggleMute, setVolume } =
     useMusic();
   const [expanded, setExpanded] = useState(false);
 
   if (!musicEnabled) return null;
+
+  const trackName = extractTrackName(musicUrl);
 
   return (
     <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end gap-2">
@@ -21,12 +24,12 @@ export function MusicPlayer() {
             transition={{ duration: 0.2 }}
             className="rounded-2xl border border-[#C59B43]/35 bg-[#FBF7F0]/95 backdrop-blur-md px-4 py-3 shadow-lg shadow-[#3B2621]/10 w-60"
           >
-            <div className="flex items-center justify-between text-xs text-[#6E544C] mb-2">
-              <span className="flex items-center gap-1.5 font-medium text-[#7A232E]">
-                <Music className="w-3.5 h-3.5" />
-                Bansuri &amp; Tanpura
+            <div className="flex items-center justify-between text-xs text-[#6E544C] mb-2 gap-2">
+              <span className="flex items-center gap-1.5 font-medium text-[#7A232E] truncate">
+                <Music className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate" title={trackName}>{trackName}</span>
               </span>
-              <span className="tabular-nums font-medium">{isMuted ? 0 : volume}%</span>
+              <span className="tabular-nums font-medium shrink-0">{isMuted ? 0 : volume}%</span>
             </div>
             <div className="flex items-center gap-2.5">
               <button

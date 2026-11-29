@@ -5,6 +5,7 @@ interface MusicContextValue {
   isMuted: boolean;
   volume: number; // 0 to 100
   musicEnabled: boolean;
+  musicUrl: string;
   startFromWelcome: () => void;
   togglePlay: () => void;
   toggleMute: () => void;
@@ -58,6 +59,7 @@ export function MusicProvider({
     } else if (audioRef.current.src !== new URL(musicUrl, window.location.origin).href) {
       const wasPlaying = !audioRef.current.paused;
       audioRef.current.src = musicUrl;
+      audioRef.current.load();
       if (wasPlaying) {
         audioRef.current.play().catch(() => {});
       }
@@ -127,6 +129,7 @@ export function MusicProvider({
         isMuted,
         volume,
         musicEnabled,
+        musicUrl,
         startFromWelcome,
         togglePlay,
         toggleMute,
